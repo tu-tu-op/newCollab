@@ -4,6 +4,10 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 First, run the development server:
 
+
+first with : npx y-websocket --host localhost --port 1234
+
+then create new terminal
 ```bash
 npm run dev
 # or
