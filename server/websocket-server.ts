@@ -1,5 +1,6 @@
 // server/websocket-server.ts
 import { createServer } from 'http';
+import ngrok from 'ngrok';
 import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 
@@ -19,15 +20,28 @@ class CollaborativeServer {
   private wss: WebSocketServer;
   private server: ReturnType<typeof createServer>;
   private rooms: Map<string, RoomData> = new Map();
+  private port: number;
 
   constructor(port: number = 1234) {
+    this.port = port;
     this.server = createServer();
     this.wss = new WebSocketServer({ server: this.server });
     this.setupWebSocketHandlers();
     this.startHeartbeat();
     
-    this.server.listen(port, () => {
-      console.log(`🚀 WebSocket server running on ws://localhost:${port}`);
+    this.server.listen(this.port, async () => {
+      console.log(`🚀 WebSocket server running on ws://localhost:${this.port}`);
+
+      // 🔗 Start ngrok tunnel
+      try {
+        const url = await ngrok.connect({
+          addr: this.port,
+          proto: 'http', // use 'tcp' if needed
+        });
+        console.log(`🌍 Public URL (use for clients): ${url.replace(/^http/, 'ws')}`);
+      } catch (err) {
+        console.error('❌ Failed to start ngrok tunnel:', err);
+      }
     });
   }
 
@@ -112,8 +126,6 @@ class CollaborativeServer {
         case 'sync-update':
           if (message.data instanceof Uint8Array) {
             this.handleSyncUpdate(ws, message.data);
-          } else {
-            console.warn('⚠️ Invalid sync-update data type:', typeof message.data);
           }
           break;
           
@@ -124,8 +136,6 @@ class CollaborativeServer {
         case 'awareness-update':
           if (message.data instanceof Uint8Array) {
             this.handleAwarenessUpdate(ws, message.data);
-          } else {
-            console.warn('⚠️ Invalid awareness-update data type:', typeof message.data);
           }
           break;
           
@@ -147,10 +157,8 @@ class CollaborativeServer {
     const room = this.rooms.get(ws.roomId);
     if (!room) return;
 
-    // Apply update to the document
     Y.applyUpdate(room.doc, update);
     
-    // Broadcast update to other clients in the room
     room.clients.forEach(client => {
       if (client !== ws && client.readyState === WebSocket.OPEN) {
         client.send(this.createMessage('sync-update', update));
@@ -171,7 +179,6 @@ class CollaborativeServer {
     const room = this.rooms.get(ws.roomId);
     if (!room) return;
 
-    // Broadcast awareness update to other clients
     room.clients.forEach(client => {
       if (client !== ws && client.readyState === WebSocket.OPEN) {
         client.send(this.createMessage('awareness-update', update));
@@ -185,7 +192,6 @@ class CollaborativeServer {
     const room = this.rooms.get(ws.roomId);
     if (!room) return;
 
-    // Broadcast custom message to other clients
     room.clients.forEach(client => {
       if (client !== ws && client.readyState === WebSocket.OPEN) {
         client.send(this.createMessage('custom-message', data));
@@ -206,12 +212,9 @@ class CollaborativeServer {
     data: Buffer
   ): { type: string; data: Uint8Array | object | string | number | null } {
     const message = JSON.parse(data.toString());
-
-    // Convert array back to Uint8Array if needed
     if (Array.isArray(message.data)) {
       message.data = new Uint8Array(message.data);
     }
-
     return message;
   }
 
@@ -227,10 +230,9 @@ class CollaborativeServer {
         ws.isAlive = false;
         ws.ping();
       });
-    }, 30000); // 30 seconds
+    }, 30000);
   }
 
-  // Utility method to get room statistics
   public getRoomStats(): Record<string, number> {
     const stats: Record<string, number> = {};
     this.rooms.forEach((room, roomId) => {
@@ -240,13 +242,11 @@ class CollaborativeServer {
   }
 }
 
-// Start the server
 let server: CollaborativeServer | undefined;
 
-if (import.meta.url === `file://${process.argv[1]}`) { // Modern ESM way
+if (import.meta.url === `file://${process.argv[1]}`) {
   server = new CollaborativeServer(1234);
 
-  // Log room stats every minute
   setInterval(() => {
     if (server) {
       const stats = server.getRoomStats();

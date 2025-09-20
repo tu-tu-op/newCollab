@@ -2,11 +2,20 @@
 'use client';
 import { Editor } from '@monaco-editor/react';
 import { Copy, Download, ExternalLink, Home, Play, Share2, Terminal, Users } from 'lucide-react';
+import type { editor } from 'monaco-editor';
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { MonacoBinding } from 'y-monaco';
 import { WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
+
+// Proper Monaco Editor types
+type IStandaloneCodeEditor = editor.IStandaloneCodeEditor;
+type ITextModel = editor.ITextModel;
+
+interface WebSocketStatus {
+  status: 'connecting' | 'connected' | 'disconnected';
+}
 
 export default function RoomPage() {
   const params = useParams();
@@ -25,8 +34,9 @@ export default function RoomPage() {
     ''
   ]);
   
-  const editorRef = useRef<any>(null);
-  const monacoRef = useRef<any>(null);
+  // Use proper Monaco Editor types
+  const editorRef = useRef<IStandaloneCodeEditor | null>(null);
+  const monacoRef = useRef<typeof import('monaco-editor') | null>(null);
   const bindingRef = useRef<MonacoBinding | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
@@ -41,7 +51,7 @@ export default function RoomPage() {
     }
   }, [roomId]);
 
-  // Initialize collaborative editing
+  // Initialize collaborative editing - FIXED Monaco types
   useEffect(() => {
     if (!roomId || !editorRef.current || !monacoRef.current) return;
 
@@ -54,17 +64,17 @@ export default function RoomPage() {
     ydocRef.current = ydoc;
     providerRef.current = provider;
 
-    // Create Monaco binding
+    // Create Monaco binding with proper types - FIXED
     const binding = new MonacoBinding(
       ytext,
-      editorRef.current.getModel()!,
-      new Set([editorRef.current]),
+      editorRef.current.getModel() as ITextModel,
+      new Set([editorRef.current]), // This is now properly typed
       provider.awareness
     );
     bindingRef.current = binding;
 
     // Connection status listeners
-    provider.on('status', (event: any) => {
+    provider.on('status', (event: WebSocketStatus) => {
       console.log('WebSocket status:', event.status);
       setConnectionStatus(event.status);
       setTerminalOutput(prev => [...prev, `🔗 WebSocket: ${event.status}`]);
@@ -82,32 +92,32 @@ export default function RoomPage() {
       provider.destroy();
       ydoc.destroy();
     };
-  }, [roomId, editorRef.current, monacoRef.current]);
+  }, [roomId]);
 
   // Copy functions
-  const copyRoomUrl = async () => {
+  const copyRoomUrl = async (): Promise<void> => {
     if (!fullUrl) return;
     try {
       await navigator.clipboard.writeText(fullUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy URL:', err);
+    } catch {
+      console.error('Failed to copy URL');
     }
   };
 
-  const copyRoomId = async () => {
+  const copyRoomId = async (): Promise<void> => {
     if (!roomId) return;
     try {
       await navigator.clipboard.writeText(roomId);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy room ID:', err);
+    } catch {
+      console.error('Failed to copy room ID');
     }
   };
 
-  const shareRoom = async () => {
+  const shareRoom = async (): Promise<void> => {
     if (!roomId || !fullUrl) return;
     if (navigator.share) {
       try {
@@ -116,7 +126,7 @@ export default function RoomPage() {
           text: `Join my coding session! Room ID: ${roomId}`,
           url: fullUrl,
         });
-      } catch (err) {
+      } catch {
         copyRoomUrl();
       }
     } else {
@@ -125,24 +135,27 @@ export default function RoomPage() {
   };
 
   // Run code function
-  const runCode = () => {
+  const runCode = (): void => {
     if (editorRef.current) {
-      const code = editorRef.current.getValue();
-      const timestamp = new Date().toLocaleTimeString();
+      const code: string = editorRef.current.getValue();
+      const timestamp: string = new Date().toLocaleTimeString();
+      const codeLines: string[] = code.split('\n');
+      const previewLines: string[] = codeLines.slice(0, 3).map((line: string) => `  ${line}`);
       
-      setTerminalOutput(prev => [
-        ...prev,
+      const newOutput: string[] = [
         ``,
         `⚡ Running ${language} code at ${timestamp}`,
         `${'─'.repeat(50)}`,
         `// Code executed:`,
-        ...code.split('\n').slice(0, 3).map(line => `  ${line}`),
-        code.split('\n').length > 3 ? '  ...' : '',
+        ...previewLines,
+        codeLines.length > 3 ? '  ...' : '',
         ``,
         `✅ Code execution complete`,
         `💡 Connect a runtime to see actual output`,
         ``
-      ]);
+      ];
+      
+      setTerminalOutput((prev: string[]) => [...prev, ...newOutput]);
       
       // Auto-scroll terminal to bottom
       setTimeout(() => {
@@ -155,7 +168,7 @@ export default function RoomPage() {
   };
 
   // Download code
-  const downloadCode = () => {
+  const downloadCode = (): void => {
     if (editorRef.current) {
       const code = editorRef.current.getValue();
       const blob = new Blob([code], { type: 'text/plain' });
@@ -169,7 +182,7 @@ export default function RoomPage() {
   };
 
   // Get file extension
-  const getFileExtension = (lang: string) => {
+  const getFileExtension = (lang: string): string => {
     const extensions: { [key: string]: string } = {
       typescript: 'ts', javascript: 'js', python: 'py', java: 'java',
       cpp: 'cpp', csharp: 'cs', go: 'go', rust: 'rs', php: 'php',
@@ -180,7 +193,7 @@ export default function RoomPage() {
   };
 
   // Clear terminal
-  const clearTerminal = () => {
+  const clearTerminal = (): void => {
     setTerminalOutput([
       '🚀 CollabCode Terminal Ready',
       `📁 Room: ${roomId?.slice(0, 8)}...`,
@@ -190,18 +203,18 @@ export default function RoomPage() {
   };
 
   // Monaco editor options
-  const editorOptions = {
+  const editorOptions: editor.IStandaloneEditorConstructionOptions = {
     theme: 'vs-dark',
     fontSize: 14,
     minimap: { enabled: true },
     scrollBeyondLastLine: false,
     automaticLayout: true,
     tabSize: 2,
-    wordWrap: 'on' as const,
-    lineNumbers: 'on' as const,
-    renderWhitespace: 'selection' as const,
-    cursorBlinking: 'blink' as const,
-    multiCursorModifier: 'ctrlCmd' as const,
+    wordWrap: 'on',
+    lineNumbers: 'on',
+    renderWhitespace: 'selection',
+    cursorBlinking: 'blink',
+    multiCursorModifier: 'ctrlCmd',
     formatOnPaste: true,
     formatOnType: true,
   };
